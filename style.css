@@ -1,0 +1,250 @@
+/* ============================================================
+   ALMA BUENA — script.js
+   Motor de navegación: scroll-snap, swipe, teclado, wheel
+============================================================ */
+(function () {
+  'use strict';
+
+  /* Orden de las 20 secciones */
+  var S = [
+    'landing', 'categorias',
+    'buzo1', 'buzo2', 'sweater1', 'sweater2',
+    'pantalon1', 'pantalon2', 'pantalon3', 'pantalon4',
+    'conjuntos1', 'conjuntos2', 'conjuntos3', 'conjuntos4',
+    'accesorios1', 'accesorios2', 'accesorios3',
+    'pagos', 'sobre-nosotras', 'contacto'
+  ];
+
+  var LBL = {
+    'landing'        : 'Inicio',
+    'categorias'     : 'Categorías',
+    'buzo1'          : 'Buzos',
+    'buzo2'          : 'Buzos',
+    'sweater1'       : 'Sweaters',
+    'sweater2'       : 'Sweaters',
+    'pantalon1'      : 'Pantalones',
+    'pantalon2'      : 'Pantalones',
+    'pantalon3'      : 'Pantalones',
+    'pantalon4'      : 'Pantalones',
+    'conjuntos1'     : 'Conjuntos',
+    'conjuntos2'     : 'Conjuntos',
+    'conjuntos3'     : 'Conjuntos',
+    'conjuntos4'     : 'Conjuntos',
+    'accesorios1'    : 'Accesorios',
+    'accesorios2'    : 'Accesorios',
+    'accesorios3'    : 'Accesorios',
+    'pagos'          : 'Pagos',
+    'sobre-nosotras' : 'Nosotras',
+    'contacto'       : 'Contacto'
+  };
+
+  /* ── REFERENCIAS DOM ── */
+  var app = document.getElementById('app');
+  var pf  = document.getElementById('pf');
+  var sl  = document.getElementById('sl');
+
+  /* Salida segura si el tema no cargó el HTML esperado */
+  if (!app) return;
+
+  /* Cache de elementos por id de sección */
+  var els = {};
+  S.forEach(function (id) {
+    els[id] = document.getElementById(id);
+  });
+
+  /* ── ESTADO ── */
+  var cur = S[0];   /* sección actualmente visible      */
+  var nav = false;  /* bloqueo durante animación        */
+  var nt  = null;   /* timer de desbloqueo              */
+
+  /* ============================================================
+     NAVEGAR A UNA SECCIÓN
+  ============================================================ */
+  function goTo(id) {
+    if (!id || nav) return;
+
+    /* Alias: "menu-principal" → "landing" */
+    var t = (id === 'menu-principal') ? 'landing' : id;
+    if (!els[t]) return;
+
+    nav = true;
+    cur = t;
+
+    els[t].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    updateUI(t);
+    preload(t);
+
+    clearTimeout(nt);
+    nt = setTimeout(function () { nav = false; }, 700);
+  }
+
+  /* ============================================================
+     ACTUALIZAR BARRA DE PROGRESO Y LABEL DE SECCIÓN
+  ============================================================ */
+  function updateUI(id) {
+    var i   = S.indexOf(id);
+    var tot = S.length - 1;
+    var p   = tot > 0 ? (i / tot) * 100 : 0;
+
+    if (pf) pf.style.height = p.toFixed(1) + '%';
+    if (sl) sl.textContent  = LBL[id] || '';
+
+    /* Actualizar hash de URL sin provocar scroll */
+    try {
+      if (history.replaceState) {
+        history.replaceState(null, '', '#' + id);
+      }
+    } catch (e) {}
+  }
+
+  /* ============================================================
+     PRECARGAR IMÁGENES ADYACENTES (actual ±2)
+  ============================================================ */
+  function preload(id) {
+    var i = S.indexOf(id);
+    [i - 1, i, i + 1, i + 2].forEach(function (j) {
+      if (j < 0 || j >= S.length) return;
+      var sec = els[S[j]];
+      if (!sec) return;
+      sec.querySelectorAll('img').forEach(function (img) {
+        img.loading = 'eager';
+      });
+    });
+  }
+
+  /* ============================================================
+     INTERSECTION OBSERVER
+     Detecta qué sección ocupa el viewport y actualiza la UI
+     sin necesidad de disparar goTo (evita el bloqueo nav).
+  ============================================================ */
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting || e.intersectionRatio < 0.5) return;
+      var id = e.target.dataset.s;
+      if (id && id !== cur) {
+        cur = id;
+        updateUI(id);
+      }
+    });
+  }, { root: app, threshold: 0.5 });
+
+  S.forEach(function (id) {
+    if (els[id]) io.observe(els[id]);
+  });
+
+  /* ============================================================
+     CLICK EN CUALQUIER [data-go]
+     Cubre hotspots (.hs) y botones de flecha (.v-arr)
+  ============================================================ */
+  document.querySelectorAll('[data-go]').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      goTo(b.getAttribute('data-go'));
+    });
+  });
+
+  /* ============================================================
+     TECLADO
+     ↓ / PageDown → siguiente   ↑ / PageUp → anterior
+     Home → primera             End → última
+  ============================================================ */
+  document.addEventListener('keydown', function (e) {
+    var i = S.indexOf(cur);
+
+    switch (e.key) {
+      case 'ArrowDown':
+      case 'PageDown':
+        e.preventDefault();
+        if (i < S.length - 1) goTo(S[i + 1]);
+        break;
+
+      case 'ArrowUp':
+      case 'PageUp':
+        e.preventDefault();
+        if (i > 0) goTo(S[i - 1]);
+        break;
+
+      case 'Home':
+        e.preventDefault();
+        goTo(S[0]);
+        break;
+
+      case 'End':
+        e.preventDefault();
+        goTo(S[S.length - 1]);
+        break;
+    }
+  });
+
+  /* ============================================================
+     SWIPE TÁCTIL
+     Umbral vertical: 50 px
+     Filtro diagonal: ignora si dx > 65 % de dy
+  ============================================================ */
+  var ty = 0;
+  var tx = 0;
+
+  app.addEventListener('touchstart', function (e) {
+    ty = e.touches[0].clientY;
+    tx = e.touches[0].clientX;
+  }, { passive: true });
+
+  app.addEventListener('touchend', function (e) {
+    var dy = ty - e.changedTouches[0].clientY;
+    var dx = Math.abs(tx - e.changedTouches[0].clientX);
+
+    /* Ignorar gestos demasiado cortos o diagonales */
+    if (Math.abs(dy) < 50 || dx > Math.abs(dy) * 0.65) return;
+
+    var i = S.indexOf(cur);
+    if      (dy > 0 && i < S.length - 1) goTo(S[i + 1]);
+    else if (dy < 0 && i > 0)            goTo(S[i - 1]);
+  }, { passive: true });
+
+  /* ============================================================
+     SCROLL WHEEL (desktop)
+     Acumula delta para evitar disparos múltiples por trackpad.
+     Espera 65 ms de inactividad antes de procesar.
+  ============================================================ */
+  var wt = null;
+  var wa = 0;
+
+  app.addEventListener('wheel', function (e) {
+    wa += e.deltaY;
+    clearTimeout(wt);
+    wt = setTimeout(function () {
+      var i = S.indexOf(cur);
+      if      (wa > 50  && i < S.length - 1) goTo(S[i + 1]);
+      else if (wa < -50 && i > 0)            goTo(S[i - 1]);
+      wa = 0;
+    }, 65);
+  }, { passive: true });
+
+  /* ============================================================
+     INICIALIZACIÓN
+  ============================================================ */
+  function init() {
+    /* Posicionar en la primera sección sin animación */
+    if (els[S[0]]) {
+      els[S[0]].scrollIntoView({ behavior: 'instant', block: 'start' });
+    }
+
+    updateUI(S[0]);
+    preload(S[0]);
+
+    /* Hash routing: si la URL tiene un hash válido, navegar */
+    try {
+      var h = location.hash.replace('#', '').trim();
+      if (h && S.indexOf(h) >= 0) {
+        setTimeout(function () { goTo(h); }, 100);
+      }
+    } catch (e) {}
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+
+})();
